@@ -54,6 +54,7 @@ jobs:
         run: |
           # Rebuild from all releases so previously indexed versions stay available for rollback.
           sed -i 's/var currentRepoListString = IsServerBuild ? await GetAuthenticatedString(CurrentListingUrl) : null;/string currentRepoListString = null;/' "$pathToCi/PackageBuilder/Build.cs"
+          grep -q 'string currentRepoListString = null;' "$pathToCi/PackageBuilder/Build.cs" || { echo "::error::full-rebuild patch did not apply"; exit 1; }
           "$pathToCi/build.cmd" BuildMultiPackageListing --root "$pathToCi" --list-publish-directory "$GITHUB_WORKSPACE/$listPublishDirectory"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

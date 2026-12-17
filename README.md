@@ -57,6 +57,6 @@ To rebuild the listing manually, run `gh workflow run build-listing.yml -R NexRu
 
 ## Credits
 
-The website and listing workflow are based on the [VRChat VPM Package Listing Template](https://github.com/vrchat-community/template-package-listing/tree/2168125865bf30cfbc5e8b14a262e2540ca32b8d), identified as MIT in the project design. The upstream revision contains no MIT notice.
+The website and listing workflow are based on VRChat's [VPM Package Listing Template](https://github.com/vrchat-community/template-package-listing), which VRChat publishes for creators to host their own listings. The listing is built with VRChat's [package-list-action](https://github.com/vrchat-community/package-list-action).
 
 This project is AI-assisted.
