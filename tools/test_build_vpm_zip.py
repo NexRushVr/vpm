@@ -1,6 +1,8 @@
 import hashlib
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -8,9 +10,12 @@ import zipfile
 from build_vpm_zip import build, meta_guid, parse_tag, same_content
 
 
+REPO = Path(__file__).resolve().parents[1]
+
+
 class BuildVpmZipTests(unittest.TestCase):
     def setUp(self):
-        scratch = tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1])
+        scratch = tempfile.TemporaryDirectory(dir=REPO)
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name)
         self.package = self.root / "Package"
@@ -39,6 +44,12 @@ class BuildVpmZipTests(unittest.TestCase):
 
     def build_zip(self, tag="v0.2.3", out="dist"):
         return build(self.package, self.manifest, self.readme, tag, self.root / out)
+
+    def run_builder(self, *args, cwd=None):
+        return subprocess.run(
+            [sys.executable, "-I", REPO / "tools" / "build_vpm_zip.py", *args],
+            cwd=cwd, capture_output=True, text=True, check=False,
+        )
 
     def test_parse_tag(self):
         self.assertEqual(parse_tag("v0.2.3"), ("0.2.3", "0.2.3"))
@@ -81,6 +92,49 @@ class BuildVpmZipTests(unittest.TestCase):
                 self.write_manifest(fields)
                 with self.assertRaisesRegex(SystemExit, f"required field: {field}"):
                     self.build_zip()
+
+    def test_manifest_rejects_invalid_values(self):
+        invalid = (
+            ("displayName", ""),
+            ("description", False),
+            ("license", " "),
+            ("unity", None),
+            ("unity", "2022.3.1"),
+            ("author", 0),
+            ("author", ""),
+            ("author", {"name": ""}),
+            ("author", {"name": 0}),
+            ("author", {"url": "https://example.com"}),
+            ("vpmDependencies", None),
+            ("vpmDependencies", {"com.example.other": 1}),
+        )
+        for index, (field, value) in enumerate(invalid):
+            with self.subTest(field=field, value=value):
+                self.write_manifest({**self.fields, field: value})
+                with self.assertRaisesRegex(SystemExit, rf"^VPM ZIP NOT BUILT: .*{field}\b"):
+                    self.build_zip(out=f"invalid-{index}")
+
+    def test_skips_dotfiles_and_dot_directories(self):
+        for folder in (self.package, self.package / "Editor"):
+            (folder / ".hidden").write_bytes(b"hidden file")
+            hidden_dir = folder / ".hidden-dir"
+            hidden_dir.mkdir()
+            (hidden_dir / "visible.cs").write_bytes(b"hidden inside a directory")
+        with zipfile.ZipFile(self.build_zip()) as archive:
+            self.assertIn("Editor/A.cs", archive.namelist())
+            for name in archive.namelist():
+                self.assertFalse(any(part.startswith(".") for part in name.split("/")), name)
+
+    def test_refuses_package_directory_resolving_to_working_directory(self):
+        for index, package_dir in enumerate((".", self.package, Path("Editor", ".."))):
+            with self.subTest(package_dir=package_dir):
+                result = self.run_builder(
+                    "--package-dir", package_dir, "--manifest", self.manifest,
+                    "--tag", "v0.2.3", "--out", self.root / f"output-{index}",
+                    cwd=self.package,
+                )
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertRegex(result.stderr, r"^VPM ZIP NOT BUILT: .*working directory")
 
     def test_refuses_package_json_in_folder(self):
         (self.package / "package.json").write_bytes(b"{}")
@@ -125,7 +179,7 @@ class BuildVpmZipTests(unittest.TestCase):
         cases = (
             (b"class A {}\n", b"clip\r\n", "clip.ANIM", True),
             (b"class B {}\n", b"clip\r\n", "clip.ANIM", False),
-            (b"class A {}\n", b"clip\n", "clip.ANIM", False),
+            (b"class A {}\n", b"clip\n", "clip.ANIM", True),
             (b"class A {}\n", b"clip\r\n", "other.ANIM", False),
         )
         for script, clip, clip_name, expected in cases:
@@ -136,6 +190,70 @@ class BuildVpmZipTests(unittest.TestCase):
                     archive.writestr(clip_name, clip)
                     archive.writestr("Editor/A.cs", script)
                 self.assertEqual(same_content(first, second), expected)
+
+
+    def test_compare_normalizes_crlf_only_for_text_suffixes(self):
+        cases = (
+            ("script.cs", True),
+            ("texture.renderTexture", True),
+            ("controller.OVERRIDECONTROLLER", True),
+            ("library.dll", False),
+            ("data.unknown", False),
+            ("data", False),
+        )
+        for entry, expected in cases:
+            with self.subTest(entry=entry):
+                first = self.root / f"{entry}-lf.zip"
+                second = self.root / f"{entry}-crlf.zip"
+                for path, data in ((first, b"line\n"), (second, b"line\r\n")):
+                    with zipfile.ZipFile(path, "x") as archive:
+                        archive.writestr(entry, data)
+                result = self.run_builder("--compare", first, second)
+                self.assertEqual(result.returncode, 0 if expected else 1)
+                self.assertEqual(result.stderr, "")
+
+    def test_compare_refuses_damaged_zip(self):
+        entry = "member.txt"
+        for compression, first_byte in ((zipfile.ZIP_DEFLATED, 0x07), (zipfile.ZIP_STORED, 0)):
+            with self.subTest(compression=compression):
+                valid = self.root / f"valid-{compression}.zip"
+                with zipfile.ZipFile(valid, "x", compression=compression) as archive:
+                    archive.writestr(entry, b"member data")
+                data = bytearray(valid.read_bytes())
+                # The member data follows the 30-byte local header and filename.
+                data[30 + len(entry)] = first_byte
+                damaged = self.root / f"damaged-{compression}.zip"
+                damaged.write_bytes(data)
+
+                result = self.run_builder("--compare", valid, damaged)
+                self.assertEqual(result.returncode, 1)
+                self.assertRegex(result.stderr, r"^VPM ZIP NOT BUILT: .+")
+                self.assertNotIn("Traceback", result.stderr)
+
+
+class ReadmeTests(unittest.TestCase):
+    def test_caller_passes_dispatch_token_explicitly(self):
+        readme = (REPO / "README.md").read_text(encoding="utf-8")
+        caller = readme.split("```yaml\n", 1)[1].split("\n```", 1)[0]
+        self.assertNotIn("secrets: inherit", caller)
+        self.assertIn(
+            "    secrets:\n      VPM_DISPATCH_TOKEN: ${{ secrets.VPM_DISPATCH_TOKEN }}", caller
+        )
+
+    def test_documents_listing_setup_and_release_requirements(self):
+        readme = (REPO / "README.md").read_text(encoding="utf-8")
+        for instruction in (
+            "## First-time setup",
+            "**Settings** > **Pages**",
+            "**Source** to **GitHub Actions**",
+            "In each package repository, set the `VPM_DISPATCH_TOKEN` repository secret",
+            "Add a repository to `source.json` only after it has at least one published release",
+            "fails on repositories with zero releases",
+            "Keep GitHub immutable releases disabled",
+            "attaches the ZIP after the release is published",
+        ):
+            with self.subTest(instruction=instruction):
+                self.assertIn(instruction, readme)
 
 
 if __name__ == "__main__":

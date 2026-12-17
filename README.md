@@ -12,7 +12,15 @@ Add the [VRCFury listing](https://vcc.vrcfury.com) first. If you previously inst
 - Publish betas as GitHub pre-releases with a permanent `vX.Y.Z-beta.N` tag. Enable **Show pre-release packages** in ALCOM or VCC to see them.
 - Set `.vpm/package.json` to the base version `X.Y.Z`. The builder writes the full tagged version into the ZIP. Keep published tags and ZIPs fixed so older versions remain available for rollback.
 
+## First-time setup
+
+1. In the listing repository, go to **Settings** > **Pages**. Under **Build and deployment**, set **Source** to **GitHub Actions**.
+2. In each package repository, set the `VPM_DISPATCH_TOKEN` repository secret to a fine-grained GitHub personal access token scoped to `NexRushVr/vpm` with **Actions: Read and write**.
+3. Add a repository to `source.json` only after it has at least one published release. The pinned listing builder fails on repositories with zero releases.
+
 ## Release a package
+
+Keep GitHub immutable releases disabled on package repositories. The workflow attaches the ZIP after the release is published.
 
 Use the following as `.github/workflows/release.yml` in the package repository. In the VR Dance Mirror example, the package lives in `Assets/VRDanceMirror`. The reusable workflow defaults to `.vpm/package.json` and the repository root's `README.md`.
 
@@ -36,7 +44,8 @@ jobs:
     with:
       tag: ${{ github.event.release.tag_name || inputs.tag }}
       package-dir: Assets/VRDanceMirror
-    secrets: inherit
+    secrets:
+      VPM_DISPATCH_TOKEN: ${{ secrets.VPM_DISPATCH_TOKEN }}
 ```
 
 ## Build a zip locally
@@ -51,7 +60,7 @@ Omit `--readme` to build without adding a README from outside the package direct
 
 ## Maintenance
 
-The listing rebuilds on pushes to `main`, manual dispatches, and dispatches from a package release workflow. Set `VPM_DISPATCH_TOKEN` in each package repository to a fine-grained GitHub personal access token scoped to `NexRushVr/vpm` with **Actions: Read and write**. Renew the token before it expires and update each repository secret.
+The listing rebuilds on pushes to `main`, manual dispatches, and dispatches from a package release workflow. Renew the token before it expires and update each repository secret.
 
 To rebuild the listing manually, run `gh workflow run build-listing.yml -R NexRushVr/vpm`.
 

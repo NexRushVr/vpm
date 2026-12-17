@@ -7,12 +7,18 @@ from pathlib import Path
 import re
 import stat
 import zipfile
+import zlib
 
 
 NUMBER = r"(?:0|[1-9][0-9]*)"
 TAG = re.compile(rf"v(?P<version>(?P<base>{NUMBER}\.{NUMBER}\.{NUMBER})(?:-beta\.{NUMBER})?)")
 REQUIRED_FIELDS = ("name", "displayName", "version", "unity", "description", "author", "license")
-BINARY_SUFFIXES = {".png", ".jpg", ".exr", ".fbx", ".asset", ".anim", ".mat", ".unitypackage"}
+TEXT_SUFFIXES = {
+    ".cs", ".md", ".txt", ".json", ".asmdef", ".asmref", ".shader", ".cginc",
+    ".hlsl", ".meta", ".yml", ".yaml", ".prefab", ".controller", ".anim",
+    ".asset", ".mat", ".rendertexture", ".overridecontroller", ".mask",
+    ".physicmaterial", ".unity", ".uss", ".uxml", ".xml", ".html", ".js", ".css",
+}
 
 
 def parse_tag(tag: str) -> tuple[str, str]:
@@ -60,6 +66,8 @@ def package_entries(package_dir: Path, generated: dict[str, bytes]) -> dict[str,
     directories = [package_dir]
     while directories:
         for path in directories.pop().iterdir():
+            if path.name.startswith("."):
+                continue
             refuse_links(path)
             name = path.relative_to(package_dir).as_posix()
             if name.casefold() in reserved:
@@ -80,12 +88,37 @@ def build(package_dir: Path, manifest: Path, readme: Path | None, tag: str, out:
         raise SystemExit(f"VPM ZIP NOT BUILT: {error}") from None
 
 
+def validate_manifest_values(fields: dict) -> None:
+    for field in ("displayName", "description", "license"):
+        value = fields[field]
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"package.json {field} must be a non-empty string")
+
+    unity = fields["unity"]
+    if not isinstance(unity, str) or not re.fullmatch(r"\d{4}\.\d+", unity):
+        raise ValueError("package.json unity must use YYYY.M format")
+
+    author = fields["author"]
+    author_name = author.get("name") if isinstance(author, dict) else author
+    if not isinstance(author_name, str) or not author_name.strip():
+        raise ValueError("package.json author must be a non-empty string or an object with a non-empty name")
+
+    if "vpmDependencies" in fields:
+        dependencies = fields["vpmDependencies"]
+        if not isinstance(dependencies, dict) or not all(
+            isinstance(version, str) for version in dependencies.values()
+        ):
+            raise ValueError("package.json vpmDependencies must be an object mapping strings to strings")
+
+
 def write_package(package_dir: Path, manifest: Path, readme: Path | None, tag: str, out: Path) -> Path:
     base, version = parse_tag(tag)
     for path in (package_dir, manifest, out):
         refuse_links(path)
     if readme is not None:
         refuse_links(readme)
+    if package_dir.resolve() == Path.cwd().resolve():
+        raise ValueError("package directory must not be the current working directory")
 
     fields = json.loads(manifest.read_text(encoding="utf-8-sig"))
     if not isinstance(fields, dict):
@@ -98,6 +131,7 @@ def write_package(package_dir: Path, manifest: Path, readme: Path | None, tag: s
     name = fields["name"]
     if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", name):
         raise ValueError("package.json contains an invalid package name")
+    validate_manifest_values(fields)
     fields["version"] = version
 
     generated = {"package.json": (json.dumps(fields, indent=2) + "\n").encode("utf-8")}
@@ -139,7 +173,7 @@ def same_content(a: Path, b: Path) -> bool:
         for left, right in zip(first_entries, second_entries):
             left_data = first.read(left)
             right_data = second.read(right)
-            if Path(left.filename).suffix.lower() not in BINARY_SUFFIXES:
+            if Path(left.filename).suffix.lower() in TEXT_SUFFIXES:
                 left_data = left_data.replace(b"\r\n", b"\n")
                 right_data = right_data.replace(b"\r\n", b"\n")
             if left_data != right_data:
@@ -167,7 +201,7 @@ def main() -> int:
             parser.error("--compare cannot be combined with build options")
         try:
             return int(not same_content(*args.compare))
-        except (OSError, ValueError, RuntimeError, zipfile.BadZipFile) as error:
+        except (OSError, ValueError, RuntimeError, zipfile.BadZipFile, zlib.error) as error:
             parser.error(str(error))
     if not all(required):
         parser.error("--package-dir, --manifest, --tag and --out are required to build a ZIP")
