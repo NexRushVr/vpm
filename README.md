@@ -54,10 +54,10 @@ jobs:
 From the package repository, run the builder from a checkout of this repository with Python 3.10.
 
 ```sh
-python ../vpm/tools/build_vpm_zip.py --package-dir Assets/VRDanceMirror --manifest .vpm/package.json --readme README.md --tag v0.9.6-beta.1 --out dist
+python ../vpm/tools/build_vpm_zip.py --package-dir Assets/VRDanceMirror --manifest .vpm/package.json --tag v0.9.6-beta.1 --out dist
 ```
 
-Omit `--readme` to build without adding a README from outside the package directory. The builder prints the archive path and SHA-256 hash.
+VR Dance Mirror ships its own README inside the package folder; for a package that doesn't, add `--readme README.md` to put the repository README in the zip. The builder prints the archive path and SHA-256 hash.
 
 ## Maintenance
 
