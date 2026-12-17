@@ -1,6 +1,6 @@
 # NexRush VPM listing
 
-Install and update free NexRush VRChat avatar tools in ALCOM or the VRChat Creator Companion (VCC). This listing starts with VR Dance Mirror.
+Install and update free NexRush VRChat avatar tools in ALCOM or the VRChat Creator Companion (VCC). Listed: VR Dance Mirror and Echo Easy (betas for now).
 
 [Add to VCC](vcc://vpm/addRepo?url=https%3A%2F%2Fnexrushvr.github.io%2Fvpm%2Findex.json) · [Listing URL for manual setup](https://nexrushvr.github.io/vpm/index.json)
 
