@@ -1,0 +1,13 @@
+{
+  "name": "NexRush",
+  "id": "com.nexrush.vpm",
+  "url": "https://nexrushvr.github.io/vpm/index.json",
+  "author": {
+    "name": "NexRush",
+    "url": "https://github.com/NexRushVr"
+  },
+  "description": "Free VRChat avatar tools by NexRush",
+  "githubRepos": [
+    "NexRushVr/vr-dance-mirror"
+  ]
+}

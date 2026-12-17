@@ -1,0 +1,102 @@
+name: Attach VPM package to release
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      package-dir:
+        type: string
+        required: true
+      manifest:
+        type: string
+        default: .vpm/package.json
+      readme:
+        type: string
+        default: README.md
+    secrets:
+      VPM_DISPATCH_TOKEN:
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: vpm-release-${{ inputs.tag }}
+      cancel-in-progress: false
+    steps:
+      - name: Check out package tag
+        uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+
+      - name: Check out zip builder
+        uses: actions/checkout@v6
+        with:
+          repository: NexRushVr/vpm
+          ref: ${{ job.workflow_sha }}
+          path: .vpm-tools
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.10'
+
+      - name: Test zip builder
+        run: python -I -m unittest discover -s .vpm-tools/tools
+
+      - name: Build and attach package zip
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          PACKAGE_DIR: ${{ inputs.package-dir }}
+          MANIFEST: ${{ inputs.manifest }}
+          README_PATH: ${{ inputs.readme }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scratch="$(mktemp -d "${RUNNER_TEMP:?}/vpm-release.XXXXXXXX")"
+          out="$scratch/dist"
+          builder=".vpm-tools/tools/build_vpm_zip.py"
+          args=(--package-dir "$PACKAGE_DIR" --manifest "$MANIFEST" --tag "$RELEASE_TAG" --out "$out")
+          if [[ -n "$README_PATH" ]]; then
+            args+=(--readme "$README_PATH")
+          fi
+          python "$builder" "${args[@]}"
+
+          shopt -s nullglob
+          zips=("$out"/*.zip)
+          if (( ${#zips[@]} != 1 )); then
+            echo "::error::Expected one VPM zip in the build output"
+            exit 1
+          fi
+          zip_path="${zips[0]}"
+          asset="${zip_path##*/}"
+          assets="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+          if grep -Fxq -- "$asset" <<< "$assets"; then
+            existing="$scratch/existing.zip"
+            gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --output "$existing"
+            if python "$builder" --compare "$zip_path" "$existing"; then
+              echo "$asset already attached"
+            else
+              echo "::error::$asset already exists and differs from this build"
+              exit 1
+            fi
+          else
+            gh release upload "$RELEASE_TAG" "$zip_path" --repo "$GITHUB_REPOSITORY"
+          fi
+
+      - name: Request listing rebuild
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.VPM_DISPATCH_TOKEN }}
+        run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::notice::listing not rebuilt: run build-listing.yml by hand"
+          else
+            gh workflow run build-listing.yml -R NexRushVr/vpm
+          fi

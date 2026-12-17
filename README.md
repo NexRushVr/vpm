@@ -1,0 +1,62 @@
+# NexRush VPM listing
+
+Install and update free NexRush VRChat avatar tools in ALCOM or the VRChat Creator Companion (VCC). This listing starts with VR Dance Mirror.
+
+[Add to VCC](vcc://vpm/addRepo?url=https%3A%2F%2Fnexrushvr.github.io%2Fvpm%2Findex.json) · [Listing URL for manual setup](https://nexrushvr.github.io/vpm/index.json)
+
+Add the [VRCFury listing](https://vcc.vrcfury.com) first. If you previously installed a tool from a `.unitypackage`, keep its generated files outside the old tool folder before deleting that folder under `Assets/`.
+
+## Release channels
+
+- Publish stable releases with a permanent `vX.Y.Z` tag. ALCOM and VCC offer the highest stable version by default.
+- Publish betas as GitHub pre-releases with a permanent `vX.Y.Z-beta.N` tag. Enable **Show pre-release packages** in ALCOM or VCC to see them.
+- Set `.vpm/package.json` to the base version `X.Y.Z`. The builder writes the full tagged version into the ZIP. Keep published tags and ZIPs fixed so older versions remain available for rollback.
+
+## Release a package
+
+Use the following as `.github/workflows/release.yml` in the package repository. In the VR Dance Mirror example, the package lives in `Assets/VRDanceMirror`. The reusable workflow defaults to `.vpm/package.json` and the repository root's `README.md`.
+
+```yaml
+name: Release VR Dance Mirror
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        type: string
+        required: true
+
+jobs:
+  vpm:
+    permissions:
+      contents: write
+    uses: NexRushVr/vpm/.github/workflows/package-release.yml@main
+    with:
+      tag: ${{ github.event.release.tag_name || inputs.tag }}
+      package-dir: Assets/VRDanceMirror
+    secrets: inherit
+```
+
+## Build a zip locally
+
+From the package repository, run the builder from a checkout of this repository with Python 3.10.
+
+```sh
+python ../vpm/tools/build_vpm_zip.py --package-dir Assets/VRDanceMirror --manifest .vpm/package.json --readme README.md --tag v0.9.6-beta.1 --out dist
+```
+
+Omit `--readme` to build without adding a README from outside the package directory. The builder prints the archive path and SHA-256 hash.
+
+## Maintenance
+
+The listing rebuilds on pushes to `main`, manual dispatches, and dispatches from a package release workflow. Set `VPM_DISPATCH_TOKEN` in each package repository to a fine-grained GitHub personal access token scoped to `NexRushVr/vpm` with **Actions: Read and write**. Renew the token before it expires and update each repository secret.
+
+To rebuild the listing manually, run `gh workflow run build-listing.yml -R NexRushVr/vpm`.
+
+## Credits
+
+The website and listing workflow are based on the [VRChat VPM Package Listing Template](https://github.com/vrchat-community/template-package-listing/tree/2168125865bf30cfbc5e8b14a262e2540ca32b8d), identified as MIT in the project design. The upstream revision contains no MIT notice.
+
+This project is AI-assisted.
