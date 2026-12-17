@@ -22,7 +22,7 @@ Add the [VRCFury listing](https://vcc.vrcfury.com) first. If you previously inst
 
 Keep GitHub immutable releases disabled on package repositories. The workflow attaches the ZIP after the release is published.
 
-Use the following as `.github/workflows/release.yml` in the package repository. In the VR Dance Mirror example, the package lives in `Assets/VRDanceMirror`. The reusable workflow defaults to `.vpm/package.json` and the repository root's `README.md`.
+Use the following as `.github/workflows/release.yml` in the package repository. In the VR Dance Mirror example, the package lives in `Assets/VRDanceMirror`. The reusable workflow defaults to `.vpm/package.json` and adds the repository root's `README.md` to the zip. VR Dance Mirror ships its own `README.md` inside the package folder, so it passes `readme: ""` (the builder refuses a second README).
 
 ```yaml
 name: Release VR Dance Mirror
@@ -44,6 +44,7 @@ jobs:
     with:
       tag: ${{ github.event.release.tag_name || inputs.tag }}
       package-dir: Assets/VRDanceMirror
+      readme: ""
     secrets:
       VPM_DISPATCH_TOKEN: ${{ secrets.VPM_DISPATCH_TOKEN }}
 ```
