@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import stat
+import time
 import zipfile
 import zlib
 
@@ -81,9 +82,18 @@ def package_entries(package_dir: Path, generated: dict[str, bytes]) -> dict[str,
     return files
 
 
-def build(package_dir: Path, manifest: Path, readme: Path | None, tag: str, out: Path) -> Path:
+def zip_date(timestamp: int) -> tuple[int, ...]:
+    # Unity decides from file dates whether scripts changed, and VCC keeps the
+    # dates from the ZIP. With one fixed date in every version, an update can
+    # keep running the old compiled code.
+    if timestamp < 1_500_000_000:
+        raise ValueError(f"{timestamp} is not a commit time")
+    return time.gmtime(timestamp)[:6]
+
+
+def build(package_dir: Path, manifest: Path, readme: Path | None, tag: str, out: Path, timestamp: int) -> Path:
     try:
-        return write_package(package_dir, manifest, readme, tag, out)
+        return write_package(package_dir, manifest, readme, tag, out, timestamp)
     except (OSError, ValueError, RuntimeError, zipfile.BadZipFile) as error:
         raise SystemExit(f"VPM ZIP NOT BUILT: {error}") from None
 
@@ -111,8 +121,11 @@ def validate_manifest_values(fields: dict) -> None:
             raise ValueError("package.json vpmDependencies must be an object mapping strings to strings")
 
 
-def write_package(package_dir: Path, manifest: Path, readme: Path | None, tag: str, out: Path) -> Path:
+def write_package(
+    package_dir: Path, manifest: Path, readme: Path | None, tag: str, out: Path, timestamp: int
+) -> Path:
     base, version = parse_tag(tag)
+    date = zip_date(timestamp)
     for path in (package_dir, manifest, out):
         refuse_links(path)
     if readme is not None:
@@ -150,7 +163,7 @@ def write_package(package_dir: Path, manifest: Path, readme: Path | None, tag: s
     try:
         with output, zipfile.ZipFile(output, "w") as archive:
             for filename in sorted(generated.keys() | files.keys()):
-                entry = zipfile.ZipInfo(filename, (1980, 1, 1, 0, 0, 0))
+                entry = zipfile.ZipInfo(filename, date)
                 entry.create_system = 3
                 entry.compress_type = zipfile.ZIP_DEFLATED
                 entry.external_attr = 0o644 << 16
@@ -193,9 +206,10 @@ def main() -> int:
     parser.add_argument("--readme", type=Path)
     parser.add_argument("--tag")
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--timestamp", type=int, help="commit time of the tag: git log -1 --format=%%ct")
     parser.add_argument("--compare", type=Path, nargs=2, metavar=("A", "B"))
     args = parser.parse_args()
-    required = (args.package_dir, args.manifest, args.tag, args.out)
+    required = (args.package_dir, args.manifest, args.tag, args.out, args.timestamp)
     if args.compare is not None:
         if any(value is not None for value in (*required, args.readme)):
             parser.error("--compare cannot be combined with build options")
@@ -204,9 +218,9 @@ def main() -> int:
         except (OSError, ValueError, RuntimeError, zipfile.BadZipFile, zlib.error) as error:
             parser.error(str(error))
     if not all(required):
-        parser.error("--package-dir, --manifest, --tag and --out are required to build a ZIP")
+        parser.error("--package-dir, --manifest, --tag, --out and --timestamp are required to build a ZIP")
 
-    path = build(args.package_dir, args.manifest, args.readme, args.tag, args.out)
+    path = build(args.package_dir, args.manifest, args.readme, args.tag, args.out, args.timestamp)
     digest = hashlib.sha256()
     with path.open("rb") as archive:
         for chunk in iter(lambda: archive.read(1024 * 1024), b""):

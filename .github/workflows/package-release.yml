@@ -62,7 +62,7 @@ jobs:
           scratch="$(mktemp -d "${RUNNER_TEMP:?}/vpm-release.XXXXXXXX")"
           out="$scratch/dist"
           builder=".vpm-tools/tools/build_vpm_zip.py"
-          args=(--package-dir "$PACKAGE_DIR" --manifest "$MANIFEST" --tag "$RELEASE_TAG" --out "$out")
+          args=(--package-dir "$PACKAGE_DIR" --manifest "$MANIFEST" --tag "$RELEASE_TAG" --out "$out" --timestamp "$(git log -1 --format=%ct)")
           if [[ -n "$README_PATH" ]]; then
             args+=(--readme "$README_PATH")
           fi

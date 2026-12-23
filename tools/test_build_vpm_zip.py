@@ -11,6 +11,7 @@ from build_vpm_zip import build, meta_guid, parse_tag, same_content
 
 
 REPO = Path(__file__).resolve().parents[1]
+COMMIT_TIME = 1_797_999_666  # 2026-12-23 04:21:06 UTC
 
 
 class BuildVpmZipTests(unittest.TestCase):
@@ -42,8 +43,8 @@ class BuildVpmZipTests(unittest.TestCase):
     def write_manifest(self, fields):
         self.manifest.write_text(json.dumps(fields), encoding="utf-8")
 
-    def build_zip(self, tag="v0.2.3", out="dist"):
-        return build(self.package, self.manifest, self.readme, tag, self.root / out)
+    def build_zip(self, tag="v0.2.3", out="dist", timestamp=COMMIT_TIME):
+        return build(self.package, self.manifest, self.readme, tag, self.root / out, timestamp)
 
     def run_builder(self, *args, cwd=None):
         return subprocess.run(
@@ -131,6 +132,7 @@ class BuildVpmZipTests(unittest.TestCase):
                 result = self.run_builder(
                     "--package-dir", package_dir, "--manifest", self.manifest,
                     "--tag", "v0.2.3", "--out", self.root / f"output-{index}",
+                    "--timestamp", str(COMMIT_TIME),
                     cwd=self.package,
                 )
                 self.assertEqual(result.returncode, 1, result.stdout)
@@ -150,9 +152,27 @@ class BuildVpmZipTests(unittest.TestCase):
         )
         with zipfile.ZipFile(first) as archive:
             for entry in archive.infolist():
-                self.assertEqual(entry.date_time, (1980, 1, 1, 0, 0, 0))
+                self.assertEqual(entry.date_time, (2026, 12, 23, 4, 21, 6))
                 self.assertEqual(entry.compress_type, zipfile.ZIP_DEFLATED)
                 self.assertEqual(entry.external_attr, 0o644 << 16)
+
+    def test_dates_differ_between_versions(self):
+        dates = []
+        for out, timestamp in (("old", COMMIT_TIME), ("new", COMMIT_TIME + 3600)):
+            with zipfile.ZipFile(self.build_zip(out=out, timestamp=timestamp)) as archive:
+                dates.append({entry.date_time for entry in archive.infolist()})
+        self.assertEqual([len(found) for found in dates], [1, 1])
+        self.assertNotEqual(*dates)
+
+    def test_refuses_missing_or_fixed_date(self):
+        with self.assertRaisesRegex(SystemExit, "not a commit time"):
+            self.build_zip(timestamp=0)
+        result = self.run_builder(
+            "--package-dir", self.package, "--manifest", self.manifest,
+            "--tag", "v0.2.3", "--out", self.root / "no-date",
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertRegex(result.stderr, "--timestamp")
 
     def test_meta_guid(self):
         guid = hashlib.md5(b"com.example.pkg/package.json").hexdigest()

@@ -54,8 +54,10 @@ jobs:
 From the package repository, run the builder from a checkout of this repository with Python 3.10.
 
 ```sh
-python ../vpm/tools/build_vpm_zip.py --package-dir Assets/VRDanceMirror --manifest .vpm/package.json --tag v0.9.6-beta.1 --out dist
+python ../vpm/tools/build_vpm_zip.py --package-dir Assets/VRDanceMirror --manifest .vpm/package.json --tag v0.9.6-beta.1 --out dist --timestamp "$(git log -1 --format=%ct)"
 ```
+
+`--timestamp` is the commit time of the tag. Every file in the zip gets that date. VCC keeps those dates and Unity uses them to see that scripts changed, so two versions must not share a fixed date.
 
 VR Dance Mirror ships its own README inside the package folder; for a package that doesn't, add `--readme README.md` to put the repository README in the zip. The builder prints the archive path and SHA-256 hash.
 
