@@ -165,8 +165,9 @@ class BuildVpmZipTests(unittest.TestCase):
         self.assertNotEqual(*dates)
 
     def test_refuses_missing_or_fixed_date(self):
-        with self.assertRaisesRegex(SystemExit, "not a commit time"):
-            self.build_zip(timestamp=0)
+        for timestamp in (0, 5_000_000_000):
+            with self.subTest(timestamp=timestamp), self.assertRaisesRegex(SystemExit, "not a commit time"):
+                self.build_zip(timestamp=timestamp)
         result = self.run_builder(
             "--package-dir", self.package, "--manifest", self.manifest,
             "--tag", "v0.2.3", "--out", self.root / "no-date",

@@ -86,7 +86,7 @@ def zip_date(timestamp: int) -> tuple[int, ...]:
     # Unity decides from file dates whether scripts changed, and VCC keeps the
     # dates from the ZIP. With one fixed date in every version, an update can
     # keep running the old compiled code.
-    if timestamp < 1_500_000_000:
+    if not 1_500_000_000 <= timestamp < 4_300_000_000:  # a ZIP cannot store dates after 2107
         raise ValueError(f"{timestamp} is not a commit time")
     return time.gmtime(timestamp)[:6]
 
