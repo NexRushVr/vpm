@@ -26,7 +26,7 @@ jobs:
     name: build-listing
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.retry.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
 
@@ -55,6 +55,9 @@ jobs:
           # Rebuild from all releases so previously indexed versions stay available for rollback.
           sed -i 's/var currentRepoListString = IsServerBuild ? await GetAuthenticatedString(CurrentListingUrl) : null;/string currentRepoListString = null;/' "$pathToCi/PackageBuilder/Build.cs"
           grep -q 'string currentRepoListString = null;' "$pathToCi/PackageBuilder/Build.cs" || { echo "::error::full-rebuild patch did not apply"; exit 1; }
+          # The builder compiles for two .NET versions at once into one folder, so the builds collide. Compile one.
+          sed -i 's#<TargetFrameworks>net6.0;net8.0</TargetFrameworks>#<TargetFramework>net8.0</TargetFramework>#' "$pathToCi/PackageBuilder/PackageBuilder.csproj"
+          grep -q '<TargetFramework>net8.0</TargetFramework>' "$pathToCi/PackageBuilder/PackageBuilder.csproj" || { echo "::error::single-framework patch did not apply"; exit 1; }
           "$pathToCi/build.cmd" BuildMultiPackageListing --root "$pathToCi" --list-publish-directory "$GITHUB_WORKSPACE/$listPublishDirectory"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -69,4 +72,15 @@ jobs:
 
       - name: Deploy to GitHub Pages
         id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      # GitHub sometimes can't find the artifact it just stored.
+      - name: Wait before the second try
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+
+      - name: Deploy to GitHub Pages (second try)
+        if: steps.deployment.outcome == 'failure'
+        id: retry
         uses: actions/deploy-pages@v4
