@@ -1,10 +1,10 @@
 # NexRush VPM listing
 
-Install and update free NexRush VRChat avatar tools in ALCOM or the VRChat Creator Companion (VCC). Listed: VR Dance Mirror and Echo Easy (betas for now).
+Install and update free NexRush VRChat avatar tools in ALCOM or the VRChat Creator Companion (VCC). Listed: VR Dance Mirror, Echo Easy, Echo Portals and PlotPhysics (beta: turn on **Show pre-release packages** to see it).
 
 [Add to VCC](vcc://vpm/addRepo?url=https%3A%2F%2Fnexrushvr.github.io%2Fvpm%2Findex.json) · [Listing URL for manual setup](https://nexrushvr.github.io/vpm/index.json)
 
-Add the [VRCFury listing](https://vcc.vrcfury.com) first. If you previously installed a tool from a `.unitypackage`, keep its generated files outside the old tool folder before deleting that folder under `Assets/`.
+VR Dance Mirror, Echo Easy and Echo Portals need VRCFury: add the [VRCFury listing](https://vcc.vrcfury.com) first. PlotPhysics doesn't need it. If you previously installed a tool from a `.unitypackage`, keep its generated files outside the old tool folder before deleting that folder under `Assets/`.
 
 ## Release channels
 
